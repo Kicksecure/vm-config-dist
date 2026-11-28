@@ -15,3 +15,10 @@ ExecStart=/usr/bin/wlr-resize-watcher
 #NotifyAccess=all
 Restart=on-failure
 RestartSec=2s
+
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+LockPersonality=true
+SystemCallFilter=~memfd_create
+NoExecPaths=/tmp /var/tmp /dev/shm
+NoNewPrivileges=yes
