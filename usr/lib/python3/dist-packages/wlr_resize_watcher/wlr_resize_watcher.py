@@ -24,6 +24,7 @@ from typing import Pattern, NoReturn, Any
 import pyudev  # type: ignore
 import schema  # type: ignore
 from strict_config_parser import strict_config_parser
+from kernel_cmdline.kernel_cmdline_lib import get_kernel_param
 
 
 # pylint: disable=too-few-public-methods
@@ -116,7 +117,7 @@ def get_udev_card_event(udev_mon: pyudev.Monitor) -> str:
     return card_name
 
 
-# pylint: disable=too-many-branches
+# pylint: disable=too-many-branches, too-many-statements
 def get_compositor_disp_list() -> list[DisplayInfo] | None:
     """
     Gets all enabled displays that the compositor currently sees, along with
@@ -302,33 +303,49 @@ def get_hw_disp_list(card_list: list[str]) -> list[DisplayInfo] | None:
     return out_list
 
 
+# pylint: disable=too-many-statements
 def sync_hw_resolution_with_compositor(card_name: str | None) -> None:
     """
     Sets the compositor's display resolution for all displays on all specified
     graphics cards to the native resolution.
     """
 
-    print(f"INFO: sync_hw_resolution_with_compositor start (card_name={card_name!r})", file=sys.stderr)
+    print(
+        "INFO: sync_hw_resolution_with_compositor start "
+        + f"(card_name={card_name!r})",
+        file=sys.stderr,
+    )
 
-    not_resizing_display_message = '''
+    not_resizing_display_message = """
 Not changing screen resolution!
 
-Automatic screen resizing is turned off by default inside the workstation to improve privacy (it can reduce fingerprinting). If you want to turn it on, open the System Maintenance Panel and click 'Configure Dynamic Resolution'.
+Automatic screen resizing is turned off by default inside the workstation to \
+improve privacy (it can reduce fingerprinting). If you want to turn it on, \
+open the System Maintenance Panel and click 'Configure Dynamic Resolution'.
 
 Or run: configure-dynamic-resolution
 
 See also:
 https://www.whonix.org/wiki/resize
-    '''
+    """
 
     ## Optionally send a notification and exit if dynamic resolution has
     ## been disabled.
     if not GlobalData.enable_dynamic_resolution:
-        print("INFO: Dynamic resolution disabled by config. Skipping sync.", file=sys.stderr)
+        print(
+            "INFO: Dynamic resolution disabled by config. Skipping sync.",
+            file=sys.stderr,
+        )
         if GlobalData.warn_on_dynamic_resolution_refuse:
             GlobalData.warn_on_dynamic_resolution_refuse = False
-            print("INFO: warn_on_dynamic_resolution_refuse=1 -> sending notify and disabling further warnings.", file=sys.stderr)
-            one_time_popup_status_file = os.path.expanduser("~/.wlr-resize-watcher_one-time-popup")
+            print(
+                "INFO: warn_on_dynamic_resolution_refuse=1 -> sending notify "
+                + "and disabling further warnings.",
+                file=sys.stderr,
+            )
+            one_time_popup_status_file = os.path.expanduser(
+                "~/.wlr-resize-watcher_one-time-popup"
+            )
             subprocess.run(
                 [
                     "/usr/bin/notify-send",
@@ -351,10 +368,16 @@ https://www.whonix.org/wiki/resize
     real_card_list: list[str]
     if card_name is None:
         ## Manually discover all available cards from /sys/class/drm.
-        print("INFO: card_name=None -> discovering cards in /sys/class/drm", file=sys.stderr)
+        print(
+            "INFO: card_name=None -> discovering cards in /sys/class/drm",
+            file=sys.stderr,
+        )
         drm_path: Path = Path("/sys/class/drm")
         if not drm_path.is_dir():
-            print("ERROR: /sys/class/drm does not exist or is not a directory!", file=sys.stderr)
+            print(
+                "ERROR: /sys/class/drm does not exist or is not a directory!",
+                file=sys.stderr,
+            )
             sys.exit(1)
         real_card_list = [
             x.name
@@ -364,34 +387,72 @@ https://www.whonix.org/wiki/resize
         print(f"INFO: discovered cards: {real_card_list!r}", file=sys.stderr)
     else:
         real_card_list = [card_name]
-        print(f"INFO: card_name provided -> using cards: {real_card_list!r}", file=sys.stderr)
+        print(
+            f"INFO: card_name provided -> using cards: {real_card_list!r}",
+            file=sys.stderr,
+        )
 
     compositor_disp_list: list[DisplayInfo] | None = get_compositor_disp_list()
     if compositor_disp_list is None:
-        print("INFO: compositor_disp_list=None (compositor likely sees no displays) -> returning", file=sys.stderr)
+        print(
+            "INFO: compositor_disp_list=None (compositor likely sees no "
+            + "displays) -> returning",
+            file=sys.stderr,
+        )
         return
-    print(f"INFO: compositor reports {len(compositor_disp_list)} display(s): {[(d.disp_name, d.disp_mode) for d in compositor_disp_list]!r}", file=sys.stderr)
+    print(
+        f"INFO: compositor reports {len(compositor_disp_list)} display(s): "
+        + f"{[(d.disp_name, d.disp_mode) for d in compositor_disp_list]!r}",
+        file=sys.stderr,
+    )
 
     hw_disp_list: list[DisplayInfo] | None = get_hw_disp_list(real_card_list)
     if hw_disp_list is None:
-        print(f"INFO: hw_disp_list=None (no connected displays found for cards {real_card_list!r}) -> returning", file=sys.stderr)
+        print(
+            "INFO: hw_disp_list=None (no connected displays found for cards "
+            + f"{real_card_list!r}) -> returning",
+            file=sys.stderr,
+        )
         return
-    print(f"INFO: hardware reports {len(hw_disp_list)} display(s): {[(d.disp_name, d.disp_mode) for d in hw_disp_list]!r}", file=sys.stderr)
+    print(
+        f"INFO: hardware reports {len(hw_disp_list)} display(s): "
+        + f"{[(d.disp_name, d.disp_mode) for d in hw_disp_list]!r}",
+        file=sys.stderr,
+    )
 
     for hw_display in hw_disp_list:
-        print(f"INFO: checking hw display '{hw_display.disp_name}' native_mode='{hw_display.disp_mode}'", file=sys.stderr)
+        print(
+            f"INFO: checking hw display '{hw_display.disp_name}' "
+            + f"native_mode='{hw_display.disp_mode}'",
+            file=sys.stderr,
+        )
         matched_compositor_display: DisplayInfo | None = None
         for compositor_display in compositor_disp_list:
             if compositor_display.disp_name == hw_display.disp_name:
                 matched_compositor_display = compositor_display
                 break
         if matched_compositor_display is None:
-            print(f"INFO: no compositor match for hw display '{hw_display.disp_name}', skipping", file=sys.stderr)
+            print(
+                "INFO: no compositor match for hw display "
+                + f"'{hw_display.disp_name}', skipping",
+                file=sys.stderr,
+            )
             continue
-        print(f"INFO: matched compositor display '{matched_compositor_display.disp_name}' current_mode='{matched_compositor_display.disp_mode}'", file=sys.stderr)
+        print(
+            "INFO: matched compositor display "
+            + f"'{matched_compositor_display.disp_name}' "
+            + f"current_mode='{matched_compositor_display.disp_mode}'",
+            file=sys.stderr,
+        )
 
         if hw_display.disp_mode != matched_compositor_display.disp_mode:
-            print(f"INFO: mode mismatch -> attempting sync: '{hw_display.disp_name}' {matched_compositor_display.disp_mode} -> {hw_display.disp_mode}", file=sys.stderr)
+            print(
+                "INFO: mode mismatch -> attempting sync: "
+                + f"'{hw_display.disp_name}' "
+                + f"{matched_compositor_display.disp_mode} "
+                + f"-> {hw_display.disp_mode}",
+                file=sys.stderr,
+            )
             try:
                 subprocess.run(
                     [
@@ -403,12 +464,24 @@ https://www.whonix.org/wiki/resize
                     ],
                     check=True,
                 )
-                print(f"INFO: synced display '{hw_display.disp_name}' to '{hw_display.disp_mode}@60'", file=sys.stderr)
+                print(
+                    f"INFO: synced display '{hw_display.disp_name}' to "
+                    + f"'{hw_display.disp_mode}@60'",
+                    file=sys.stderr,
+                )
             except subprocess.CalledProcessError:
-                print(f"WARNING: Unable to sync display resolution for display '{hw_display.disp_name}'!", file=sys.stderr)
+                print(
+                    "WARNING: Unable to sync display resolution for display "
+                    + f"'{hw_display.disp_name}'!",
+                    file=sys.stderr,
+                )
                 traceback.print_exc(file=sys.stderr)
         else:
-            print(f"INFO: display '{hw_display.disp_name}' already matches native mode '{hw_display.disp_mode}', no action needed", file=sys.stderr)
+            print(
+                f"INFO: display '{hw_display.disp_name}' already matches "
+                + f"native mode '{hw_display.disp_mode}', no action needed",
+                file=sys.stderr,
+            )
 
     print("INFO: sync_hw_resolution_with_compositor end", file=sys.stderr)
 
@@ -427,11 +500,14 @@ def executable_exists_and_is_running(exe_name: str) -> int:
 
     if not Path(exe_name).is_file():
         return 1
-    if not subprocess.run(
-        ["/usr/bin/pgrep", "-f", f"^{exe_name}( |$)"],
-        check=False,
-        capture_output=True,
-    ).returncode == 0:
+    if (
+        not subprocess.run(
+            ["/usr/bin/pgrep", "-f", f"^{exe_name}( |$)"],
+            check=False,
+            capture_output=True,
+        ).returncode
+        == 0
+    ):
         return 2
     return 0
 
@@ -549,44 +625,6 @@ def check_virtualizer_type() -> None:
     GlobalData.resize_helper_present = True
 
 
-def check_sysmaint_mode() -> None:
-    """
-    Detects if the system is running in sysmaint mode or not.
-    """
-
-    proc_cmdline_file_list: list[Path] = [
-        Path("/proc/cmdline"),
-        Path("/proc/1/cmdline"),
-    ]
-    chosen_proc_cmdline_file: str | None = None
-
-    for proc_cmdline_file in proc_cmdline_file_list:
-        if proc_cmdline_file.is_file():
-            chosen_proc_cmdline_file = str(proc_cmdline_file)
-            break
-
-    if chosen_proc_cmdline_file is None:
-        print(
-            "ERROR: Cannot find the kernel command line file!",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    try:
-        with open(
-            chosen_proc_cmdline_file, "r", encoding="utf-8"
-        ) as kernel_cmdline_file:
-            kernel_cmdline: str = kernel_cmdline_file.read()
-        if "boot-role=sysmaint" in kernel_cmdline:
-            GlobalData.in_sysmaint_mode = True
-    except Exception:
-        print(
-            "ERROR: Cannot open the kernel command line file!",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-
 def wait_for_required_processes() -> None:
     """
     Waits for all processes in the relevant wait_proc_list to be running.
@@ -594,7 +632,10 @@ def wait_for_required_processes() -> None:
     have started.
     """
 
-    print(f"INFO: Wait for wait_for_required_processes...", file=sys.stderr,)
+    print(
+        "INFO: Wait for wait_for_required_processes...",
+        file=sys.stderr,
+    )
 
     wait_proc_list: list[str] = (
         GlobalData.sysmaint_wait_proc_list
@@ -613,7 +654,10 @@ def wait_for_required_processes() -> None:
         time.sleep(1)
         sleep_count += 1
         if sleep_count >= GlobalData.wait_proc_timeout:
-            print(f"INFO: Wait for wait_for_required_processes timeout.", file=sys.stderr)
+            print(
+                "INFO: Wait for wait_for_required_processes timeout.",
+                file=sys.stderr,
+            )
             break
         do_retry_loop: bool = False
         for wait_proc in wait_proc_list:
@@ -622,7 +666,10 @@ def wait_for_required_processes() -> None:
                 break
         if do_retry_loop:
             continue
-        print(f"INFO: Wait for wait_for_required_processes success.", file=sys.stderr)
+        print(
+            "INFO: Wait for wait_for_required_processes success.",
+            file=sys.stderr,
+        )
         break
 
 
@@ -662,10 +709,9 @@ def parse_config_files() -> None:
         "small_default_resolution"
     ]
     GlobalData.normal_wait_proc_list = config_dict["normal_wait_proc_list"]
-    GlobalData.sysmaint_wait_proc_list = config_dict[
-        "sysmaint_wait_proc_list"
-    ]
+    GlobalData.sysmaint_wait_proc_list = config_dict["sysmaint_wait_proc_list"]
     GlobalData.wait_proc_timeout = config_dict["wait_proc_timeout"]
+
 
 def main() -> NoReturn:
     """
@@ -700,20 +746,34 @@ def main() -> NoReturn:
     parse_config_files()
 
     check_virtualizer_type()
-    print(f"INFO: virtualizer: '{GlobalData.virtualizer_str}'", file=sys.stderr)
+    print(
+        f"INFO: virtualizer: '{GlobalData.virtualizer_str}'", file=sys.stderr
+    )
 
-    check_sysmaint_mode()
-    print(f"INFO: in_sysmaint_mode: '{GlobalData.in_sysmaint_mode}'", file=sys.stderr)
+    if get_kernel_param("boot-role") == "sysmaint":
+        GlobalData.in_sysmaint_mode = True
+    print(
+        f"INFO: in_sysmaint_mode: '{GlobalData.in_sysmaint_mode}'",
+        file=sys.stderr,
+    )
 
     wait_for_required_processes()
     if (
         GlobalData.resize_helper_present
         and GlobalData.enable_dynamic_resolution
     ):
-        print(f"INFO: resize_helper_present and GlobalData.enable_dynamic_resolution: yes", file=sys.stderr)
+        print(
+            "INFO: resize_helper_present and "
+            + "GlobalData.enable_dynamic_resolution: yes",
+            file=sys.stderr,
+        )
         sync_hw_resolution_with_compositor(None)
     else:
-        print(f"INFO: resize_helper_present and GlobalData.enable_dynamic_resolution: no", file=sys.stderr)
+        print(
+            "INFO: resize_helper_present and "
+            + "GlobalData.enable_dynamic_resolution: no",
+            file=sys.stderr,
+        )
         ## If we can't find an active virtualizer helper, set all displays to
         ## a comfortable default display resolution.
         set_all_displays_resolution_to_default()
@@ -734,6 +794,7 @@ def main() -> NoReturn:
         mod_card: str = get_udev_card_event(udev_mon)
         time.sleep(0.5)
         sync_hw_resolution_with_compositor(mod_card)
+
 
 if __name__ == "__main__":
     main()
